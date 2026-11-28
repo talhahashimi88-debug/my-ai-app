@@ -27,6 +27,10 @@ interface PredictionResult {
   key_factors: string[];
 }
 
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
 export default function LoanPredictionApp() {
   const [formData, setFormData] = useState({
     Gender: "Male",
@@ -47,8 +51,6 @@ export default function LoanPredictionApp() {
   const [result, setResult] = useState<PredictionResult | null>(null);
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const API_URL = "http://127.0.0.1:8000";
 
   // Check backend health on load
   useEffect(() => {
@@ -228,7 +230,7 @@ export default function LoanPredictionApp() {
               <p className="font-semibold">Connection Error</p>
               <p className="text-rose-700 mt-0.5">{errorMessage}</p>
               <p className="text-xs text-rose-600 mt-1">
-                Ensure the FastAPI backend is running on http://127.0.0.1:8000.
+                Ensure the FastAPI backend is running on {API_URL}.
               </p>
             </div>
           </div>

@@ -36,14 +36,16 @@ models = {}
 @app.on_event("startup")
 def load_artifacts():
     try:
-        if os.path.exists(TUNED_MODEL_PATH):
+        if "tuned" not in models and os.path.exists(TUNED_MODEL_PATH):
             models["tuned"] = joblib.load(TUNED_MODEL_PATH)
             print("Loaded tuned KNN pipeline.")
-        if os.path.exists(DEFAULT_MODEL_PATH):
+        if "default" not in models and os.path.exists(DEFAULT_MODEL_PATH):
             models["default"] = joblib.load(DEFAULT_MODEL_PATH)
             print("Loaded default KNN pipeline.")
     except Exception as e:
         print(f"Error loading models: {e}")
+
+load_artifacts()
 
 class LoanApplicationRequest(BaseModel):
     Gender: Literal["Male", "Female"] = Field(..., description="Gender of the applicant")
