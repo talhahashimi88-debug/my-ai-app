@@ -1,0 +1,19 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.env
+.env*.local
+npm-debug.log*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
