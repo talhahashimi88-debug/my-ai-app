@@ -28,7 +28,7 @@ interface PredictionResult {
 }
 
 const API_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
+  process.env.NEXT_PUBLIC_API_URL || "/api"
 ).replace(/\/+$/, "");
 
 export default function LoanPredictionApp() {
@@ -54,12 +54,29 @@ export default function LoanPredictionApp() {
 
   // Check backend health on load
   useEffect(() => {
-    fetch(`${API_URL}/health`)
-      .then((res) => {
-        if (res.ok) setApiOnline(true);
-        else setApiOnline(false);
-      })
-      .catch(() => setApiOnline(false));
+    const checkHealth = async () => {
+      try {
+        const res = await fetch(`${API_URL}/health`);
+        if (res.ok) {
+          setApiOnline(true);
+          return;
+        }
+      } catch (err) {
+        // In local development without rewrite proxy, try direct localhost fallback
+        if (API_URL === "/api") {
+          try {
+            const fallbackRes = await fetch("http://127.0.0.1:8000/health");
+            if (fallbackRes.ok) {
+              setApiOnline(true);
+              return;
+            }
+          } catch (_) {}
+        }
+      }
+      setApiOnline(false);
+    };
+
+    checkHealth();
   }, []);
 
   const handleChange = (
@@ -82,12 +99,26 @@ export default function LoanPredictionApp() {
     setLoading(true);
     setErrorMessage(null);
 
+    const targetUrl = `${API_URL}/predict`;
+
     try {
-      const response = await fetch(`${API_URL}/predict`, {
+      let response = await fetch(targetUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
+
+      // Fallback for standalone local dev if /api proxy isn't active
+      if (!response.ok && API_URL === "/api") {
+        try {
+          const fb = await fetch("http://127.0.0.1:8000/predict", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(formData),
+          });
+          if (fb.ok) response = fb;
+        } catch (_) {}
+      }
 
       if (!response.ok) {
         throw new Error(`API returned ${response.status}: ${response.statusText}`);
@@ -97,7 +128,7 @@ export default function LoanPredictionApp() {
       setResult(data);
     } catch (err: any) {
       setErrorMessage(
-        err.message || "Failed to connect to FastAPI backend at " + API_URL
+        err.message || `Failed to connect to API at ${targetUrl}`
       );
     } finally {
       setLoading(false);

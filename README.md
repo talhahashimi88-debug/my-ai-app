@@ -1,6 +1,36 @@
 # 🏦 Loan Approval Prediction System using K-Nearest Neighbors (KNN)
 
-A production-ready, full-stack Machine Learning project that classifies loan applications as **Approved** or **Rejected** using **K-Nearest Neighbors (KNN)**. It features a leakage-free Scikit-Learn preprocessing pipeline, 5-fold cross-validation tuning, a FastAPI REST API backend, and a modern Next.js interactive frontend.
+A production-ready, full-stack Machine Learning project that classifies loan applications as **Approved** or **Rejected** using **K-Nearest Neighbors (KNN)**. It features a leakage-free Scikit-Learn preprocessing pipeline, 5-fold cross-validation tuning, a FastAPI REST API backend, a modern Next.js interactive frontend, and full Vercel serverless deployment support.
+
+---
+
+## 🚀 Vercel Deployment Guide
+
+### Why the previous build error occurred:
+Previously, the repository had `requirements.txt` in the root without a root `package.json`, and the FastAPI app was located at `backend/main.py` without an entrypoint in Vercel's default locations (`api/index.py`, `api/main.py`, `index.py`, `main.py`). This caused Vercel to detect the project as a pure Python app and report:
+```text
+No FastAPI entrypoint found in default locations. Potential entrypoint: backend/main.py (variable: app).
+```
+
+### How it is configured now:
+1. **Unified Vercel Architecture:** The repository root contains both the Next.js application (`package.json`, `src/`) and the Vercel Serverless Python entrypoint (`api/index.py`).
+2. **Standard Default Entrypoints:** `api/index.py`, `api/main.py`, `main.py`, and `index.py` are all configured and tracked, exposing `app = FastAPI(...)`.
+3. **Automated Serverless Routing:** `vercel.json` routes all `/api/*` requests to the Python Serverless Function (`api/index.py`), while Next.js serves the frontend UI.
+4. **Production Model Loading:** `resolve_path()` in `backend/main.py` searches candidate paths (`models/`, `backend/models/`, `api/models/`, `/var/task/...`) so trained pipelines are found in any deployment environment.
+5. **Relative API Routing:** In production on Vercel, the frontend uses relative `/api` paths on the same origin (no CORS or hardcoded localhost required). In local development, Next.js rewrites proxy `/api/*` to `http://127.0.0.1:8000/api/*`.
+
+### Exact Vercel Dashboard Settings:
+When importing this repository into Vercel:
+
+| Setting | Recommended Value | Notes |
+| :--- | :--- | :--- |
+| **Framework Preset** | `Next.js` | Automatically detected by Vercel from root `package.json` |
+| **Root Directory** | `./` (default) | Leave as repository root |
+| **Build Command** | `npm run build` | Default |
+| **Output Directory** | `.next` | Default |
+| **Install Command** | `npm install` | Default |
+| **Node.js Version** | `18.x` or `20.x` | Standard Next.js runtime |
+| **Environment Variables** | None required | Optional: set `NEXT_PUBLIC_API_URL` only if hosting FastAPI on an external domain |
 
 ---
 
@@ -52,54 +82,55 @@ To prevent data leakage, all imputation and scaling steps are encapsulated in a 
 
 ---
 
-## 📁 Project Directory Structure
+## 📁 Repository Directory Structure
 
 ```text
 loan-approval-prediction/
+├── api/
+│   ├── index.py                    # Primary Vercel Python Serverless Function entrypoint
+│   ├── main.py                     # Fallback Vercel entrypoint
+│   └── models/                     # Bundled KNN model artifacts for serverless runtime
 ├── backend/
-│   └── main.py                     # FastAPI REST API (inference, CORS, health)
-├── frontend/
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── globals.css         # Tailwind styles
-│   │   │   ├── layout.tsx          # Root layout
-│   │   │   └── page.tsx            # Interactive LoanPulse AI web app
-│   │   └── components/
-│   ├── package.json
-│   └── tailwind.config.js
-├── data/
-│   └── train.csv                   # Kaggle training dataset
+│   ├── __init__.py
+│   └── main.py                     # FastAPI REST API with dual routing (/ and /api)
+├── src/
+│   └── app/
+│       ├── globals.css             # Tailwind CSS styles
+│       ├── layout.tsx              # Root Next.js layout
+│       └── page.tsx                # Interactive LoanPulse AI web app (relative /api routing)
+├── frontend/                       # Preserved standalone frontend directory
 ├── models/
-│   ├── loan_knn_pipeline.joblib    # Tuned KNN pipeline (preprocessor + model)
-│   └── loan_knn_default.joblib     # Default KNN pipeline
+│   ├── loan_knn_pipeline.joblib    # Serialized tuned KNN pipeline (preprocessor + model)
+│   └── loan_knn_default.joblib     # Serialized default KNN pipeline
 ├── results/
 │   ├── confusion_matrix_default.png
 │   ├── confusion_matrix_tuned.png
 │   ├── k_vs_cv_accuracy.png
 │   └── metrics.json                # Persisted metrics and CV results
-├── generate_notebook.py            # Automated notebook builder
-├── loan_approval_knn.ipynb         # Fully-documented Jupyter Notebook
-├── requirements.txt                # Python 3.12 dependencies
-└── train_model.py                  # End-to-end ML training & evaluation script
+├── vercel.json                     # Vercel Serverless Function and rewrite configuration
+├── next.config.mjs                 # Next.js config with local dev proxy rewrites
+├── package.json                    # Root npm configuration for Vercel Next.js framework
+├── requirements.txt                # Production Python dependencies for Vercel
+├── requirements-dev.txt            # Development & training dependencies
+├── main.py                         # Root entrypoint
+├── index.py                        # Root index entrypoint
+├── train_model.py                  # End-to-end ML training & evaluation script
+└── loan_approval_knn.ipynb         # Fully-documented Jupyter Notebook
 ```
 
 ---
 
-## 🚀 Running the Project
+## 💻 Local Development
 
-### 1. Backend Service (FastAPI)
+### 1. Run Backend Service (FastAPI)
 ```bash
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
-- Interactive Swagger Documentation: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- Interactive Swagger UI: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 - Health Check: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
-- Evaluation Metrics: [http://127.0.0.1:8000/metrics](http://127.0.0.1:8000/metrics)
 
-### 2. Frontend Application (Next.js)
+### 2. Run Frontend Web App (Next.js)
 ```bash
-cd frontend
 npm run dev
-# or for production:
-npm start
 ```
-Access the application at [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000). The frontend automatically proxies `/api/*` calls to the local FastAPI server.

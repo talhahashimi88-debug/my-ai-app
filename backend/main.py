@@ -10,10 +10,12 @@ from pydantic import BaseModel, Field
 app = FastAPI(
     title="Loan Approval Prediction API",
     description="REST API serving K-Nearest Neighbors (KNN) model for automated loan approval prediction.",
-    version="1.0.0"
+    version="1.0.0",
+    docs_url="/docs",
+    openapi_url="/openapi.json"
 )
 
-# Enable CORS for Next.js frontend (local development on standard ports)
+# Enable CORS for Next.js frontend across any host or origin
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -22,30 +24,69 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODELS_DIR = os.path.join(BASE_DIR, "models")
-RESULTS_DIR = os.path.join(BASE_DIR, "results")
+def resolve_path(filename: str, subfolder: str = "") -> Optional[str]:
+    """Search multiple directory candidates to locate artifacts in any deployment environment (local, Vercel, Docker)."""
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    parent_dir = os.path.dirname(current_dir)
+    cwd = os.getcwd()
 
-TUNED_MODEL_PATH = os.path.join(MODELS_DIR, "loan_knn_pipeline.joblib")
-DEFAULT_MODEL_PATH = os.path.join(MODELS_DIR, "loan_knn_default.joblib")
-METRICS_PATH = os.path.join(RESULTS_DIR, "metrics.json")
+    candidates = [
+        # Explicit env override
+        os.path.join(os.environ.get("PROJECT_ROOT", ""), subfolder, filename),
+        os.path.join(os.environ.get("MODELS_DIR", ""), filename),
+        # Relative to backend/
+        os.path.join(current_dir, subfolder, filename),
+        os.path.join(current_dir, filename),
+        # Relative to project root
+        os.path.join(parent_dir, subfolder, filename),
+        os.path.join(parent_dir, filename),
+        # Relative to working directory (Vercel serverless /var/task)
+        os.path.join(cwd, subfolder, filename),
+        os.path.join(cwd, "backend", subfolder, filename),
+        os.path.join(cwd, "api", subfolder, filename),
+        os.path.join(cwd, filename),
+        # Standard Vercel task directory
+        os.path.join("/var/task", subfolder, filename),
+        os.path.join("/var/task/backend", subfolder, filename),
+        os.path.join("/var/task/api", subfolder, filename),
+    ]
 
-# Load models at startup
+    for path in candidates:
+        if path and os.path.exists(path):
+            return os.path.abspath(path)
+    return None
+
+TUNED_MODEL_PATH = resolve_path("loan_knn_pipeline.joblib", "models")
+DEFAULT_MODEL_PATH = resolve_path("loan_knn_default.joblib", "models")
+METRICS_PATH = resolve_path("metrics.json", "results") or resolve_path("metrics.json", "api")
+
 models = {}
 
-@app.on_event("startup")
 def load_artifacts():
-    try:
-        if "tuned" not in models and os.path.exists(TUNED_MODEL_PATH):
-            models["tuned"] = joblib.load(TUNED_MODEL_PATH)
-            print("Loaded tuned KNN pipeline.")
-        if "default" not in models and os.path.exists(DEFAULT_MODEL_PATH):
-            models["default"] = joblib.load(DEFAULT_MODEL_PATH)
-            print("Loaded default KNN pipeline.")
-    except Exception as e:
-        print(f"Error loading models: {e}")
+    global TUNED_MODEL_PATH, DEFAULT_MODEL_PATH, METRICS_PATH
+    if not TUNED_MODEL_PATH:
+        TUNED_MODEL_PATH = resolve_path("loan_knn_pipeline.joblib", "models")
+    if not DEFAULT_MODEL_PATH:
+        DEFAULT_MODEL_PATH = resolve_path("loan_knn_default.joblib", "models")
+    if not METRICS_PATH:
+        METRICS_PATH = resolve_path("metrics.json", "results") or resolve_path("metrics.json", "api")
 
+    try:
+        if "tuned" not in models and TUNED_MODEL_PATH and os.path.exists(TUNED_MODEL_PATH):
+            models["tuned"] = joblib.load(TUNED_MODEL_PATH)
+            print(f"Loaded tuned KNN pipeline from: {TUNED_MODEL_PATH}")
+        if "default" not in models and DEFAULT_MODEL_PATH and os.path.exists(DEFAULT_MODEL_PATH):
+            models["default"] = joblib.load(DEFAULT_MODEL_PATH)
+            print(f"Loaded default KNN pipeline from: {DEFAULT_MODEL_PATH}")
+    except Exception as e:
+        print(f"Warning: Artifact load error: {e}")
+
+# Eagerly load models on module import and on startup
 load_artifacts()
+
+@app.on_event("startup")
+def startup_event():
+    load_artifacts()
 
 class LoanApplicationRequest(BaseModel):
     Gender: Literal["Male", "Female"] = Field(..., description="Gender of the applicant")
@@ -90,7 +131,9 @@ class LoanPredictionResponse(BaseModel):
     key_factors: list[str]
 
 @app.get("/")
+@app.get("/api")
 @app.get("/health")
+@app.get("/api/health")
 def health_check():
     return {
         "status": "online",
@@ -100,13 +143,16 @@ def health_check():
     }
 
 @app.get("/metrics")
+@app.get("/api/metrics")
 def get_model_metrics():
-    if os.path.exists(METRICS_PATH):
-        with open(METRICS_PATH, "r") as f:
+    path = METRICS_PATH or resolve_path("metrics.json", "results") or resolve_path("metrics.json", "api")
+    if path and os.path.exists(path):
+        with open(path, "r") as f:
             return json.load(f)
     raise HTTPException(status_code=404, detail="Metrics file not found.")
 
 @app.get("/sample")
+@app.get("/api/sample")
 def get_sample_applicants():
     return {
         "strong_approval": {
@@ -138,20 +184,26 @@ def get_sample_applicants():
     }
 
 @app.post("/predict", response_model=LoanPredictionResponse)
+@app.post("/api/predict", response_model=LoanPredictionResponse)
 def predict_loan_approval(application: LoanApplicationRequest):
-    model_key = application.Model_Type if application.Model_Type in models else "tuned"
+    model_key = application.Model_Type if application.Model_Type in ["tuned", "default"] else "tuned"
     
     if model_key not in models:
-        # Fallback reload if model was not in dict
-        pipeline_file = TUNED_MODEL_PATH if model_key == "tuned" else DEFAULT_MODEL_PATH
-        if os.path.exists(pipeline_file):
-            models[model_key] = joblib.load(pipeline_file)
+        load_artifacts()
+    
+    if model_key not in models:
+        # Fallback to whichever model is available
+        available_keys = list(models.keys())
+        if available_keys:
+            model_key = available_keys[0]
         else:
-            raise HTTPException(status_code=500, detail=f"Model artifact {model_key} not found.")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Model artifact '{model_key}' could not be located. Verified search paths: models/, backend/models/, api/models/."
+            )
 
     pipeline = models[model_key]
 
-    # Convert request input into DataFrame matching original training features
     input_df = pd.DataFrame([{
         "Gender": application.Gender,
         "Married": application.Married,
@@ -170,7 +222,6 @@ def predict_loan_approval(application: LoanApplicationRequest):
         raw_pred = pipeline.predict(input_df)[0]
         status_code = int(raw_pred)
         
-        # Check predict_proba
         if hasattr(pipeline, "predict_proba"):
             probs = pipeline.predict_proba(input_df)[0]
             prob_rejection = float(probs[0])
@@ -182,7 +233,6 @@ def predict_loan_approval(application: LoanApplicationRequest):
         confidence = max(prob_approval, prob_rejection)
         prediction_str = "Approved" if status_code == 1 else "Rejected"
 
-        # Determine risk level and key factors
         key_factors = []
         if application.Credit_History == 1.0:
             key_factors.append("Clean credit history meeting requirements (+)")
@@ -190,8 +240,6 @@ def predict_loan_approval(application: LoanApplicationRequest):
             key_factors.append("No/poor credit history recorded (-)")
 
         total_income = application.ApplicantIncome + application.CoapplicantIncome
-        debt_to_income = (application.LoanAmount * 1000) / (total_income * (application.Loan_Amount_Term / 12)) if total_income > 0 else 999.0
-        
         if total_income >= 5000:
             key_factors.append(f"Strong combined monthly income (${total_income:,.0f}) (+)")
         else:

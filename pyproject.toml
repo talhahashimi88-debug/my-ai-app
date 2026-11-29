@@ -1,2 +1,13 @@
-[tool.vercel]
-entrypoint = "backend.main:app"
+[project]
+name = "loan-approval-prediction"
+version = "1.0.0"
+description = "Loan Approval Prediction System with KNN and FastAPI"
+dependencies = [
+    "pandas>=2.2.0",
+    "numpy>=2.0.0",
+    "scikit-learn>=1.5.0",
+    "joblib>=1.4.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "pydantic>=2.8.0",
+]
