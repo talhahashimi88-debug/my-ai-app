@@ -1,15 +1,11 @@
 {
   "version": 2,
-  "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "/api/index.py"
-    }
+  "builds": [
+    { "src": "frontend/next.config.mjs", "use": "@vercel/next" },
+    { "src": "api/**/*.py", "use": "@vercel/python" }
   ],
-  "functions": {
-    "api/**/*.py": {
-      "includeFiles": "models/**,results/**,backend/**,data/**,api/**",
-      "maxDuration": 15
-    }
-  }
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.py" },
+    { "source": "/(.*)", "destination": "/frontend/$1" }
+  ]
 }
