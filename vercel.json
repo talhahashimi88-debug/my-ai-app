@@ -5,6 +5,7 @@
     { "src": "api/**/*.py", "use": "@vercel/python" }
   ],
   "rewrites": [
+    { "source": "/", "destination": "/frontend" },
     { "source": "/api/(.*)", "destination": "/api/index.py" },
     { "source": "/(.*)", "destination": "/frontend/$1" }
   ]
